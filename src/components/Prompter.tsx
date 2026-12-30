@@ -568,7 +568,14 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     if (!context) throw new Error("Não foi possível preparar a imagem espelhada.");
 
     const drawFrame = () => {
-      context.setTransform(-1, 0, 0, 1, canvas.width, 0);
+      context.setTransform(
+        settings.mirrorCamera ? -1 : 1,
+        0,
+        0,
+        settings.mirrorCameraV ? -1 : 1,
+        settings.mirrorCamera ? canvas.width : 0,
+        settings.mirrorCameraV ? canvas.height : 0,
+      );
       context.drawImage(video, 0, 0, canvas.width, canvas.height);
       mirrorRafRef.current = requestAnimationFrame(drawFrame);
     };
@@ -584,9 +591,10 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     if (!streamRef.current) return false;
     try {
       chunksRef.current = [];
-      const recordingStream = settings.mirrorCamera
-        ? await createMirroredRecordingStream(streamRef.current)
-        : streamRef.current;
+      const recordingStream =
+        settings.mirrorCamera || settings.mirrorCameraV
+          ? await createMirroredRecordingStream(streamRef.current)
+          : streamRef.current;
       const mimeTypes = [
         "video/mp4;codecs=h264,aac",
         "video/mp4",
@@ -720,6 +728,12 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
       : settings.cameraSize === "lg"
         ? "h-48 w-36 md:h-72 md:w-56"
         : "h-32 w-24 md:h-48 md:w-36";
+  const cameraTransform = [
+    settings.mirrorCamera ? "scaleX(-1)" : "",
+    settings.mirrorCameraV ? "scaleY(-1)" : "",
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined;
 
   return (
     <div
@@ -733,7 +747,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
             muted
             playsInline
             className="absolute inset-0 z-0 h-full w-full object-cover"
-            style={{ transform: settings.mirrorCamera ? "scaleX(-1)" : undefined }}
+            style={{ transform: cameraTransform }}
           />
           <div className="absolute inset-0 z-0 bg-black/40" />
         </>
@@ -828,7 +842,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
           muted
           playsInline
           className={`absolute right-4 top-20 z-30 ${camSizeClass} rounded-2xl object-cover shadow-elevated border-2 border-white/20`}
-          style={{ transform: settings.mirrorCamera ? "scaleX(-1)" : undefined }}
+          style={{ transform: cameraTransform }}
         />
       )}
 
@@ -1176,7 +1190,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
           </div>
 
           <div>
-            <p className="text-xs text-muted-foreground mb-2">Espelhar</p>
+            <p className="text-xs text-muted-foreground mb-2">Espelhar texto</p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => update({ mirrorH: !settings.mirrorH })}
@@ -1214,15 +1228,27 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
             </div>
           </div>
 
-          <button
-            onClick={() => update({ mirrorCamera: !settings.mirrorCamera })}
-            disabled={recording}
-            className={`flex w-full items-center justify-center gap-2 rounded-lg border py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 ${settings.mirrorCamera ? "border-primary bg-primary/20" : "border-border bg-secondary"}`}
-            aria-pressed={settings.mirrorCamera}
-          >
-            <FlipHorizontal className="h-4 w-4" />
-            Espelhar vídeo horizontalmente
-          </button>
+          <div>
+            <p className="text-xs text-muted-foreground mb-2">Espelhar câmera</p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => update({ mirrorCamera: !settings.mirrorCamera })}
+                disabled={recording}
+                className={`flex items-center justify-center gap-2 rounded-lg border py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50 ${settings.mirrorCamera ? "border-primary bg-primary/20" : "border-border bg-secondary"}`}
+                aria-pressed={settings.mirrorCamera}
+              >
+                <FlipHorizontal className="h-4 w-4" /> Horizontal
+              </button>
+              <button
+                onClick={() => update({ mirrorCameraV: !settings.mirrorCameraV })}
+                disabled={recording}
+                className={`flex items-center justify-center gap-2 rounded-lg border py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50 ${settings.mirrorCameraV ? "border-primary bg-primary/20" : "border-border bg-secondary"}`}
+                aria-pressed={settings.mirrorCameraV}
+              >
+                <FlipVertical className="h-4 w-4" /> Vertical
+              </button>
+            </div>
+          </div>
 
           <div>
             <p className="text-xs text-muted-foreground mb-2">Tamanho da câmera</p>
