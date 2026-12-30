@@ -9,27 +9,22 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as ScriptsIndexRouteImport } from './routes/scripts.index'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as PrompterIndexRouteImport } from './routes/prompter.index'
-import { Route as ScriptsNewRouteImport } from './routes/scripts.new'
-import { Route as ScriptsIdRouteImport } from './routes/scripts.$id'
 import { Route as PrompterIdRouteImport } from './routes/prompter.$id'
+import { Route as ScriptsIndexRouteImport } from './routes/scripts.index'
+import { Route as ScriptsIdRouteImport } from './routes/scripts.$id'
+import { Route as ScriptsNewRouteImport } from './routes/scripts.new'
 
-const SettingsRoute = SettingsRouteImport.update({
-  id: '/settings',
-  path: '/settings',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ScriptsIndexRoute = ScriptsIndexRouteImport.update({
-  id: '/scripts/',
-  path: '/scripts/',
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PrompterIndexRoute = PrompterIndexRouteImport.update({
@@ -37,9 +32,14 @@ const PrompterIndexRoute = PrompterIndexRouteImport.update({
   path: '/prompter/',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ScriptsNewRoute = ScriptsNewRouteImport.update({
-  id: '/scripts/new',
-  path: '/scripts/new',
+const PrompterIdRoute = PrompterIdRouteImport.update({
+  id: '/prompter/$id',
+  path: '/prompter/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScriptsIndexRoute = ScriptsIndexRouteImport.update({
+  id: '/scripts/',
+  path: '/scripts/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ScriptsIdRoute = ScriptsIdRouteImport.update({
@@ -47,9 +47,9 @@ const ScriptsIdRoute = ScriptsIdRouteImport.update({
   path: '/scripts/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
-const PrompterIdRoute = PrompterIdRouteImport.update({
-  id: '/prompter/$id',
-  path: '/prompter/$id',
+const ScriptsNewRoute = ScriptsNewRouteImport.update({
+  id: '/scripts/new',
+  path: '/scripts/new',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -123,13 +123,6 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/settings': {
-      id: '/settings'
-      path: '/settings'
-      fullPath: '/settings'
-      preLoaderRoute: typeof SettingsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/': {
       id: '/'
       path: '/'
@@ -137,11 +130,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/scripts/': {
-      id: '/scripts/'
-      path: '/scripts'
-      fullPath: '/scripts/'
-      preLoaderRoute: typeof ScriptsIndexRouteImport
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/prompter/': {
@@ -151,11 +144,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PrompterIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/scripts/new': {
-      id: '/scripts/new'
-      path: '/scripts/new'
-      fullPath: '/scripts/new'
-      preLoaderRoute: typeof ScriptsNewRouteImport
+    '/prompter/$id': {
+      id: '/prompter/$id'
+      path: '/prompter/$id'
+      fullPath: '/prompter/$id'
+      preLoaderRoute: typeof PrompterIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/scripts/': {
+      id: '/scripts/'
+      path: '/scripts'
+      fullPath: '/scripts/'
+      preLoaderRoute: typeof ScriptsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/scripts/$id': {
@@ -165,11 +165,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ScriptsIdRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/prompter/$id': {
-      id: '/prompter/$id'
-      path: '/prompter/$id'
-      fullPath: '/prompter/$id'
-      preLoaderRoute: typeof PrompterIdRouteImport
+    '/scripts/new': {
+      id: '/scripts/new'
+      path: '/scripts/new'
+      fullPath: '/scripts/new'
+      preLoaderRoute: typeof ScriptsNewRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
