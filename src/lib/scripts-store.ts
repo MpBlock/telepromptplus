@@ -108,6 +108,7 @@ export type Settings = {
   speed: number;
   mirrorH: boolean;
   mirrorV: boolean;
+  mirrorCamera: boolean;
   countdown: 0 | 3 | 5 | 10;
   resolution: "720p" | "1080p" | "max";
   camera: "user" | "environment";
@@ -128,6 +129,7 @@ export const defaultSettings: Settings = {
   speed: 50,
   mirrorH: false,
   mirrorV: false,
+  mirrorCamera: false,
   countdown: 3,
   resolution: "1080p",
   camera: "user",

@@ -41,6 +41,16 @@ const BG_COLORS = ["#000000", "#0a0a1a", "#1e1e5a", "#064e3b", "#7f1d1d", "#3f3f
 const WELCOME =
   "Bem-vindo ao Prompter.io.\n\nEdite ou importe seu roteiro para começar. Use os controles para ajustar velocidade, tamanho da fonte, cores e iniciar a gravação.\n\nBoas gravações!";
 
+type SaveFilePicker = (options: {
+  suggestedName: string;
+  types: Array<{ description: string; accept: Record<string, string[]> }>;
+}) => Promise<{
+  createWritable: () => Promise<{
+    write: (data: Blob) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
+}>;
+
 export function Prompter({ scriptId }: { scriptId?: string }) {
   const nav = useNavigate();
   const [settings, setSettings] = useState<Settings>(() => settingsStore.get());
@@ -88,9 +98,13 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const mirrorVideoRef = useRef<HTMLVideoElement | null>(null);
+  const mirrorCanvasStreamRef = useRef<MediaStream | null>(null);
+  const mirrorRafRef = useRef<number | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const elapsedRef = useRef<number>(0);
   const tickRef = useRef<number | null>(null);
+  const [lastMime, setLastMime] = useState("video/webm");
   // Voice-activated pause
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -511,39 +525,108 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     }
   };
 
+  const stopMirroredRecording = () => {
+    if (mirrorRafRef.current !== null) {
+      cancelAnimationFrame(mirrorRafRef.current);
+      mirrorRafRef.current = null;
+    }
+    mirrorCanvasStreamRef.current?.getTracks().forEach((track) => track.stop());
+    mirrorCanvasStreamRef.current = null;
+    if (mirrorVideoRef.current) {
+      mirrorVideoRef.current.pause();
+      mirrorVideoRef.current.srcObject = null;
+      mirrorVideoRef.current = null;
+    }
+  };
+
+  const createMirroredRecordingStream = async (source: MediaStream) => {
+    if (!HTMLCanvasElement.prototype.captureStream) {
+      throw new Error("Seu navegador não permite espelhar a gravação.");
+    }
+
+    const video = document.createElement("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = source;
+    mirrorVideoRef.current = video;
+    await video.play();
+    if (video.videoWidth === 0 || video.videoHeight === 0) {
+      await new Promise<void>((resolve, reject) => {
+        video.addEventListener("loadeddata", () => resolve(), { once: true });
+        video.addEventListener(
+          "error",
+          () => reject(new Error("Não foi possível preparar o vídeo da câmera.")),
+          { once: true },
+        );
+      });
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Não foi possível preparar a imagem espelhada.");
+
+    const drawFrame = () => {
+      context.setTransform(-1, 0, 0, 1, canvas.width, 0);
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      mirrorRafRef.current = requestAnimationFrame(drawFrame);
+    };
+    drawFrame();
+
+    const canvasStream = canvas.captureStream(30);
+    mirrorCanvasStreamRef.current = canvasStream;
+    return new MediaStream([...canvasStream.getVideoTracks(), ...source.getAudioTracks()]);
+  };
+
   const startRecorder = async () => {
     if (!streamRef.current) await startCamera();
     if (!streamRef.current) return false;
-    chunksRef.current = [];
-    // iOS Safari only saves mp4/mov to Photos. Prefer mp4 when supported.
-    const mime = MediaRecorder.isTypeSupported("video/mp4;codecs=h264,aac")
-      ? "video/mp4;codecs=h264,aac"
-      : MediaRecorder.isTypeSupported("video/mp4")
-        ? "video/mp4"
-        : MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus")
-          ? "video/webm;codecs=vp9,opus"
-          : MediaRecorder.isTypeSupported("video/webm;codecs=vp8,opus")
-            ? "video/webm;codecs=vp8,opus"
-            : "video/webm";
-    const rec = new MediaRecorder(streamRef.current!, {
-      mimeType: mime,
-      videoBitsPerSecond: 6_000_000,
-    });
-    rec.ondataavailable = (e) => {
-      if (e.data.size) chunksRef.current.push(e.data);
-    };
-    rec.onstop = () => {
-      const blob = new Blob(chunksRef.current, { type: mime });
-      const url = URL.createObjectURL(blob);
-      setLastUrl(url);
-      setPendingRec({ url, blob, duration: elapsedRef.current });
-    };
-    recorderRef.current = rec;
-    rec.start(1000);
-    setRecording(true);
-    setPaused(false);
-    startElapsed();
-    return true;
+    try {
+      chunksRef.current = [];
+      const recordingStream = settings.mirrorCamera
+        ? await createMirroredRecordingStream(streamRef.current)
+        : streamRef.current;
+      const mimeTypes = [
+        "video/mp4;codecs=h264,aac",
+        "video/mp4",
+        "video/webm;codecs=vp9,opus",
+        "video/webm;codecs=vp8,opus",
+      ];
+      const mime = mimeTypes.find((type) => MediaRecorder.isTypeSupported(type));
+      const options: MediaRecorderOptions = { videoBitsPerSecond: 6_000_000 };
+      if (mime) options.mimeType = mime;
+
+      const rec = new MediaRecorder(recordingStream, options);
+      rec.ondataavailable = (e) => {
+        if (e.data.size) chunksRef.current.push(e.data);
+      };
+      rec.onstop = () => {
+        stopMirroredRecording();
+        if (chunksRef.current.length === 0) {
+          toast.error("A gravação não gerou um arquivo de vídeo.");
+          return;
+        }
+        const blob = new Blob(chunksRef.current, { type: rec.mimeType || mime || "video/webm" });
+        const url = URL.createObjectURL(blob);
+        setLastMime(blob.type);
+        setLastUrl(url);
+        setPendingRec({ url, blob, duration: elapsedRef.current });
+      };
+      recorderRef.current = rec;
+      rec.start(1000);
+      setRecording(true);
+      setPaused(false);
+      startElapsed();
+      return true;
+    } catch (error) {
+      stopMirroredRecording();
+      console.error("Video recording failed:", error);
+      toast.error(
+        error instanceof Error ? error.message : "Não foi possível iniciar a gravação do vídeo.",
+      );
+      return false;
+    }
   };
 
   const toggleRecord = async () => {
@@ -606,20 +689,26 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     if (!lastUrl) return;
     const a = document.createElement("a");
     a.href = lastUrl;
-    a.download = `prompter-${Date.now()}.webm`;
+    a.download = `prompter-${Date.now()}.${lastMime.includes("mp4") ? "mp4" : "webm"}`;
+    a.style.display = "none";
+    document.body.appendChild(a);
     a.click();
+    a.remove();
   };
   const shareLast = async () => {
     if (!lastUrl) return;
     try {
       const blob = await (await fetch(lastUrl)).blob();
-      const file = new File([blob], "video.webm", { type: blob.type });
-      if ((navigator as any).canShare?.({ files: [file] })) {
-        await (navigator as any).share({ files: [file], title: "Prompter.io" });
+      const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+      const file = new File([blob], `video.${ext}`, { type: blob.type });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title: "Prompter.io" });
       } else {
         downloadLast();
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      console.error("Video share failed:", error);
       downloadLast();
     }
   };
@@ -644,6 +733,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
             muted
             playsInline
             className="absolute inset-0 z-0 h-full w-full object-cover"
+            style={{ transform: settings.mirrorCamera ? "scaleX(-1)" : undefined }}
           />
           <div className="absolute inset-0 z-0 bg-black/40" />
         </>
@@ -738,6 +828,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
           muted
           playsInline
           className={`absolute right-4 top-20 z-30 ${camSizeClass} rounded-2xl object-cover shadow-elevated border-2 border-white/20`}
+          style={{ transform: settings.mirrorCamera ? "scaleX(-1)" : undefined }}
         />
       )}
 
@@ -1123,6 +1214,16 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
             </div>
           </div>
 
+          <button
+            onClick={() => update({ mirrorCamera: !settings.mirrorCamera })}
+            disabled={recording}
+            className={`flex w-full items-center justify-center gap-2 rounded-lg border py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50 ${settings.mirrorCamera ? "border-primary bg-primary/20" : "border-border bg-secondary"}`}
+            aria-pressed={settings.mirrorCamera}
+          >
+            <FlipHorizontal className="h-4 w-4" />
+            Espelhar vídeo horizontalmente
+          </button>
+
           <div>
             <p className="text-xs text-muted-foreground mb-2">Tamanho da câmera</p>
             <div className="grid grid-cols-4 gap-2">
@@ -1420,14 +1521,14 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
                     const filename = `prompter-${Date.now()}.${ext}`;
                     const isIOS =
                       /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-                      (navigator.platform === "MacIntel" &&
-                        navigator.maxTouchPoints > 1);
+                      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+                    const showSaveFilePicker = (
+                      window as Window & { showSaveFilePicker?: SaveFilePicker }
+                    ).showSaveFilePicker;
 
                     try {
-                      // Prefer File System Access API when available (desktop / Android Chromium)
-                      if ((window as any).showSaveFilePicker) {
-                        // @ts-ignore
-                        const handle = await (window as any).showSaveFilePicker({
+                      if (showSaveFilePicker) {
+                        const handle = await showSaveFilePicker({
                           suggestedName: filename,
                           types: [
                             {
@@ -1444,39 +1545,40 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
                         const file = new File([pendingRec.blob], filename, {
                           type: pendingRec.blob.type,
                         });
-                        const canShareFiles = (navigator as any).canShare?.({ files: [file] });
-                        // On iOS there's no programmatic save to Photos — open the video so the user can long-press and save
-                        if (isIOS) {
-                          window.open(pendingRec.url, "_blank");
-                          toast.message("Toque e segure no vídeo e escolha 'Salvar em Vídeos'.");
-                          return; // keep modal open so URL stays valid
-                        }
-                        // If Web Share with files is available, use it only if user agent supports sharing to gallery (best-effort)
-                        if (canShareFiles && (navigator as any).share) {
-                          await (navigator as any).share({
+                        const canShareFiles =
+                          typeof navigator.canShare === "function" &&
+                          navigator.canShare({ files: [file] });
+                        if (isIOS && canShareFiles && typeof navigator.share === "function") {
+                          await navigator.share({
                             files: [file],
                             title: script?.title || "Prompter.io",
                           });
-                          toast.success("Vídeo compartilhado.");
+                          toast.message("Escolha “Salvar Vídeo” no menu para enviar à galeria.");
                         } else {
-                          // Fallback to anchor download (desktop browsers)
                           const a = document.createElement("a");
                           a.href = pendingRec.url;
                           a.download = filename;
+                          a.style.display = "none";
+                          document.body.appendChild(a);
                           a.click();
+                          a.remove();
                           toast.success("Vídeo salvo no dispositivo.");
                         }
                       }
-                    } catch (err: any) {
-                      // Fallback: anchor download
-                      const a = document.createElement("a");
-                      a.href = pendingRec.url;
-                      a.download = filename;
-                      a.click();
+                    } catch (error) {
+                      if (error instanceof DOMException && error.name === "AbortError") return;
+                      console.error("Video save failed:", error);
+                      toast.error(
+                        error instanceof Error
+                          ? `Não foi possível salvar o vídeo: ${error.message}`
+                          : "Não foi possível salvar o vídeo.",
+                      );
+                      return;
                     }
-                    URL.revokeObjectURL(pendingRec.url);
+                    const savedUrl = pendingRec.url;
                     setPendingRec(null);
                     setLastUrl(null);
+                    window.setTimeout(() => URL.revokeObjectURL(savedUrl), 60_000);
                   }}
                   className="inline-flex items-center justify-center gap-2 rounded-xl gradient-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-glow transition-spring hover:scale-[1.02]"
                 >
