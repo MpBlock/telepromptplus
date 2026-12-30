@@ -1229,25 +1229,32 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
           </div>
 
           <div>
-            <p className="text-xs text-muted-foreground mb-2">Espelhar câmera</p>
+            <p className="text-xs text-muted-foreground mb-2">
+              Espelhar câmera e gravação
+            </p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => update({ mirrorCamera: !settings.mirrorCamera })}
                 disabled={recording}
                 className={`flex items-center justify-center gap-2 rounded-lg border py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50 ${settings.mirrorCamera ? "border-primary bg-primary/20" : "border-border bg-secondary"}`}
                 aria-pressed={settings.mirrorCamera}
+                title="Espelhar a câmera horizontalmente na prévia e na gravação"
               >
-                <FlipHorizontal className="h-4 w-4" /> Horizontal
+                <FlipHorizontal className="h-4 w-4" /> H. gravação
               </button>
               <button
                 onClick={() => update({ mirrorCameraV: !settings.mirrorCameraV })}
                 disabled={recording}
                 className={`flex items-center justify-center gap-2 rounded-lg border py-2 text-xs disabled:cursor-not-allowed disabled:opacity-50 ${settings.mirrorCameraV ? "border-primary bg-primary/20" : "border-border bg-secondary"}`}
                 aria-pressed={settings.mirrorCameraV}
+                title="Espelhar verticalmente a câmera na prévia e no vídeo gravado"
               >
-                <FlipVertical className="h-4 w-4" /> Vertical
+                <FlipVertical className="h-4 w-4" /> V. gravação
               </button>
             </div>
+            <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+              O ajuste vertical também corrige a orientação do vídeo gravado com câmera frontal.
+            </p>
           </div>
 
           <div>
