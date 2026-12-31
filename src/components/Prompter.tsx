@@ -69,7 +69,6 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     }
   }, [scriptId]);
   const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [showCamera, setShowCamera] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -94,6 +93,8 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
   };
 
   const scrollRef = useRef<HTMLDivElement>(null);
+  const progressTextRef = useRef<HTMLSpanElement>(null);
+  const voiceLevelRef = useRef<HTMLDivElement>(null);
   const rafRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -113,7 +114,6 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
   const voiceActiveRef = useRef<boolean>(true);
   const lastVoiceAtRef = useRef<number>(0);
   const speedMultRef = useRef<number>(1);
-  const [voiceLevel, setVoiceLevel] = useState(0);
   const [voiceActive, setVoiceActive] = useState(true);
 
   type RemoteCommand =
@@ -319,7 +319,12 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
         scrollAccRef.current += px;
         el.scrollTop = scrollAccRef.current;
         const max = el.scrollHeight - el.clientHeight;
-        setProgress(max > 0 ? Math.min(100, (el.scrollTop / max) * 100) : 0);
+        const nextProgress = max > 0 ? Math.min(100, (el.scrollTop / max) * 100) : 0;
+        const roundedProgress = Math.round(nextProgress);
+        const progressLabel = progressTextRef.current;
+        if (progressLabel && progressLabel.textContent !== `${roundedProgress}%`) {
+          progressLabel.textContent = `${roundedProgress}%`;
+        }
         if (el.scrollTop >= max) {
           setPlaying(false);
           return;
@@ -362,7 +367,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
       audioCtxRef.current = null;
       voiceActiveRef.current = true;
       setVoiceActive(true);
-      setVoiceLevel(0);
+      if (voiceLevelRef.current) voiceLevelRef.current.style.width = "0%";
     };
     if (
       !settings.voicePause ||
@@ -390,6 +395,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
       audioSrcRef.current = src;
       analyserRef.current = analyser;
       const buf = new Uint8Array(analyser.fftSize);
+      let lastLevelUpdate = 0;
       lastVoiceAtRef.current = performance.now();
       const tick = () => {
         analyser.getByteTimeDomainData(buf);
@@ -400,8 +406,11 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
         }
         const rms = Math.sqrt(sum / buf.length);
         const level = Math.min(100, rms * 200); // 0..100
-        setVoiceLevel(level);
         const now = performance.now();
+        if (now - lastLevelUpdate >= 100) {
+          if (voiceLevelRef.current) voiceLevelRef.current.style.width = `${level}%`;
+          lastLevelUpdate = now;
+        }
         if (level >= settings.voiceThreshold) {
           lastVoiceAtRef.current = now;
           if (!voiceActiveRef.current) {
@@ -687,8 +696,9 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
   };
 
   const restart = () => {
+    scrollAccRef.current = 0;
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
-    setProgress(0);
+    if (progressTextRef.current) progressTextRef.current.textContent = "0%";
   };
   const fmt = (s: number) =>
     `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
@@ -765,7 +775,9 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
           <X className="h-5 w-5" />
         </button>
         <div className="flex items-center gap-2 text-xs font-mono">
-          <span className="rounded-full bg-white/10 px-3 py-1">{Math.round(progress)}%</span>
+          <span ref={progressTextRef} className="rounded-full bg-white/10 px-3 py-1">
+            0%
+          </span>
         </div>
         <div className="flex items-center gap-1">
           <button
@@ -1493,8 +1505,9 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
                   </div>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-background">
                     <div
+                      ref={voiceLevelRef}
                       className="h-full rounded-full bg-primary transition-[width] duration-75"
-                      style={{ width: `${Math.min(100, voiceLevel)}%` }}
+                      style={{ width: "0%" }}
                     />
                   </div>
                   <div className="relative h-0">
