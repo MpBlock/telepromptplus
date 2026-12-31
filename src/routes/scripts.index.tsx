@@ -3,6 +3,16 @@ import { useEffect, useMemo, useState } from "react";
 import { scriptsStore, type Script } from "@/lib/scripts-store";
 import { Plus, Search, Trash2, Edit3, Play, Star } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export const Route = createFileRoute("/scripts/")({ component: ScriptsPage });
 
@@ -10,6 +20,7 @@ function ScriptsPage() {
   const [scripts, setScripts] = useState<Script[]>([]);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState<string>("Todos");
+  const [scriptToDelete, setScriptToDelete] = useState<Script | null>(null);
 
   const nav = useNavigate();
 
@@ -120,12 +131,11 @@ function ScriptsPage() {
                   <Edit3 className="h-4 w-4" />
                 </button>
                 <button
-                  onClick={() => {
-                    if (confirm("Excluir roteiro?")) {
-                      scriptsStore.remove(s.id);
-                      refresh();
-                      toast.success("Excluído");
-                    }
+                  type="button"
+                  aria-label={`Excluir roteiro ${s.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setScriptToDelete(s);
                   }}
                   className="rounded-lg bg-secondary p-2 text-muted-foreground transition-smooth hover:text-destructive"
                 >
@@ -136,6 +146,37 @@ function ScriptsPage() {
           ))}
         </div>
       )}
+      <AlertDialog
+        open={scriptToDelete !== null}
+        onOpenChange={(open) => {
+          if (!open) setScriptToDelete(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir roteiro?</AlertDialogTitle>
+            <AlertDialogDescription>
+              O roteiro {scriptToDelete?.title ? `"${scriptToDelete.title}"` : ""} será excluído
+              permanentemente.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (!scriptToDelete) return;
+                scriptsStore.remove(scriptToDelete.id);
+                refresh();
+                setScriptToDelete(null);
+                toast.success("Excluído");
+              }}
+            >
+              Excluir
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
