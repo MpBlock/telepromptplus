@@ -462,6 +462,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
       const constraints: MediaStreamConstraints = {
         video: {
           facingMode: settings.camera,
+          frameRate: { ideal: 30, max: 30 },
           width:
             settings.resolution === "720p"
               ? 1280
@@ -480,13 +481,6 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
       const stream = await navigator.mediaDevices.getUserMedia(constraints);
       streamRef.current = stream;
       setShowCamera(true);
-      // Attach in next tick so the <video> element is mounted
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      }, 50);
       toast.success("Câmera ligada");
     } catch (e) {
       const err = e as { name?: string; message?: string };
@@ -505,10 +499,33 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     }
   };
   const stopCamera = () => {
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
+      video.srcObject = null;
+    }
     streamRef.current?.getTracks().forEach((t) => t.stop());
     streamRef.current = null;
     setShowCamera(false);
   };
+
+  useEffect(() => {
+    if (!showCamera || !streamRef.current || !videoRef.current) return;
+
+    const video = videoRef.current;
+    const stream = streamRef.current;
+    video.srcObject = stream;
+    video.play().catch((error: unknown) => {
+      console.error("Camera preview playback failed:", error);
+    });
+
+    return () => {
+      if (video.srcObject === stream) {
+        video.pause();
+        video.srcObject = null;
+      }
+    };
+  }, [showCamera, settings.cameraSize]);
 
   useEffect(
     () => () => {
@@ -571,24 +588,29 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     }
 
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    const scale = Math.min(1, 1920 / video.videoWidth, 1080 / video.videoHeight);
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Não foi possível preparar a imagem espelhada.");
 
-    const drawFrame = () => {
-      context.setTransform(
-        settings.mirrorCamera ? -1 : 1,
-        0,
-        0,
-        settings.mirrorCameraV ? -1 : 1,
-        settings.mirrorCamera ? canvas.width : 0,
-        settings.mirrorCameraV ? canvas.height : 0,
-      );
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    let lastFrameAt = 0;
+    const drawFrame = (now: number) => {
+      if (now - lastFrameAt >= 1000 / 30) {
+        context.setTransform(
+          settings.mirrorCamera ? -1 : 1,
+          0,
+          0,
+          settings.mirrorCameraV ? -1 : 1,
+          settings.mirrorCamera ? canvas.width : 0,
+          settings.mirrorCameraV ? canvas.height : 0,
+        );
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        lastFrameAt = now;
+      }
       mirrorRafRef.current = requestAnimationFrame(drawFrame);
     };
-    drawFrame();
+    mirrorRafRef.current = requestAnimationFrame(drawFrame);
 
     const canvasStream = canvas.captureStream(30);
     mirrorCanvasStreamRef.current = canvasStream;
@@ -620,6 +642,10 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
       };
       rec.onstop = () => {
         stopMirroredRecording();
+        if (recorderRef.current === rec) recorderRef.current = null;
+        stopElapsed();
+        setRecording(false);
+        setPaused(false);
         if (chunksRef.current.length === 0) {
           toast.error("A gravação não gerou um arquivo de vídeo.");
           return;
@@ -1634,9 +1660,10 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
                   <button
                     onClick={() => {
                       if (!confirm("Excluir gravação?")) return;
-                      URL.revokeObjectURL(pendingRec.url);
+                      const deletedUrl = pendingRec.url;
                       setPendingRec(null);
                       setLastUrl(null);
+                      window.setTimeout(() => URL.revokeObjectURL(deletedUrl), 0);
                       toast.success("Gravação excluída.");
                     }}
                     className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-300 transition-smooth hover:bg-red-500/20"
