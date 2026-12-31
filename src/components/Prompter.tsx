@@ -98,6 +98,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
   const rafRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const mirrorVideoRef = useRef<HTMLVideoElement | null>(null);
   const mirrorCanvasStreamRef = useRef<MediaStream | null>(null);
@@ -509,6 +510,30 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     setShowCamera(false);
   };
 
+  const playCameraPreview = (video: HTMLVideoElement) => {
+    video.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      console.error("Camera preview playback failed:", error);
+      toast.error("Não foi possível retomar a prévia da câmera.");
+    });
+  };
+
+  const refreshCameraPreview = () => {
+    const stream = streamRef.current;
+    const video = videoRef.current;
+    if (!showCamera || !stream || !video) return;
+
+    video.pause();
+    video.srcObject = null;
+    window.setTimeout(() => {
+      if (streamRef.current !== stream || !showCamera) return;
+      const currentVideo = videoRef.current;
+      if (!currentVideo) return;
+      currentVideo.srcObject = stream;
+      playCameraPreview(currentVideo);
+    }, 0);
+  };
+
   useEffect(() => {
     if (!showCamera || !streamRef.current || !videoRef.current) return;
 
@@ -516,7 +541,9 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     const stream = streamRef.current;
     video.srcObject = stream;
     video.play().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       console.error("Camera preview playback failed:", error);
+      toast.error("Não foi possível retomar a prévia da câmera.");
     });
 
     return () => {
@@ -563,6 +590,11 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
       mirrorVideoRef.current.srcObject = null;
       mirrorVideoRef.current = null;
     }
+  };
+
+  const stopRecordingStream = () => {
+    recordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+    recordingStreamRef.current = null;
   };
 
   const createMirroredRecordingStream = async (source: MediaStream) => {
@@ -622,10 +654,14 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
     if (!streamRef.current) return false;
     try {
       chunksRef.current = [];
-      const recordingStream =
+      const sourceStream =
         settings.mirrorCamera || settings.mirrorCameraV
           ? await createMirroredRecordingStream(streamRef.current)
           : streamRef.current;
+      const recordingStream = new MediaStream(
+        sourceStream.getTracks().map((track) => track.clone()),
+      );
+      recordingStreamRef.current = recordingStream;
       const mimeTypes = [
         "video/mp4;codecs=h264,aac",
         "video/mp4",
@@ -641,6 +677,7 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
         if (e.data.size) chunksRef.current.push(e.data);
       };
       rec.onstop = () => {
+        stopRecordingStream();
         stopMirroredRecording();
         if (recorderRef.current === rec) recorderRef.current = null;
         stopElapsed();
@@ -663,7 +700,9 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
       startElapsed();
       return true;
     } catch (error) {
+      stopRecordingStream();
       stopMirroredRecording();
+      recorderRef.current = null;
       console.error("Video recording failed:", error);
       toast.error(
         error instanceof Error ? error.message : "Não foi possível iniciar a gravação do vídeo.",
@@ -1663,7 +1702,10 @@ export function Prompter({ scriptId }: { scriptId?: string }) {
                       const deletedUrl = pendingRec.url;
                       setPendingRec(null);
                       setLastUrl(null);
-                      window.setTimeout(() => URL.revokeObjectURL(deletedUrl), 0);
+                      window.setTimeout(() => {
+                        URL.revokeObjectURL(deletedUrl);
+                        refreshCameraPreview();
+                      }, 0);
                       toast.success("Gravação excluída.");
                     }}
                     className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2.5 text-sm font-medium text-red-300 transition-smooth hover:bg-red-500/20"
